@@ -1,16 +1,15 @@
 # United Bar
 
-A macOS menu bar app that can track your United flight offline in real-time.
-It works by reading local flight information available on the in-flight Wi-Fi
-which is free for everyone.
+A macOS menu bar app to track your United Airlines flight in real-time using
+the free in-flight Wi-Fi while in the air. No internet connection required!
 
 ```
-✈ LAX → EWR 1h 52m
+✈ LAX → IAD 2h 20m
 ```
 
 Clicking it opens the panel:
 
-![The United Bar panel, tracking UA 1981 from LAX to EWR](docs/screenshot.png)
+![The United Bar panel, tracking UA 1962 from LAX to IAD](docs/screenshot.png)
 
 ## Install
 
@@ -18,15 +17,13 @@ Clicking it opens the panel:
 brew install --cask tale/tap/united-bar
 ```
 
-Apple Silicon, macOS 14 or later. Builds are signed and notarized, so there is
-no Gatekeeper prompt. Every push to `main` publishes a new one and `brew
-upgrade` picks it up.
+Requires Apple Silicon, macOS 14+.
 
 ## How it works
 
 When you connect to in-flight Wi-Fi, you're able to go to `unitedwifi.com` and
 view live flight information. The data runs on a machine in the plane which we
-poll once a minute, and every few seconds once you're inside 15 minutes of
+poll once a minute, and every few seconds once you're within 15 minutes of
 landing and the countdown starts moving:
 
 ```
@@ -34,4 +31,8 @@ https://www.unitedwifi.com/api/flight/portal/v1/flifo
 ```
 
 From there it's as simple as parsing some JSON and rendering it nicely!
+
+Planes with Starlink Wi-Fi use `onboard.united.com` instead. Both are
+supported, but Starlink has the most detail, like baggage claim and
+destination weather.
 
