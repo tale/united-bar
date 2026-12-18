@@ -8,11 +8,11 @@ struct MenuBarLabel: View {
     HStack(spacing: 8) {
       marker
 
-      if let info = store.info {
-        Text(verbatim: summary(for: info))
+      if let flight = store.flight {
+        Text(verbatim: summary(for: flight, at: Date()))
       }
 
-      if store.wifi?.isAvailable == false {
+      if store.flight?.isOffline == true {
         Image(systemName: "wifi.slash")
       }
     }
@@ -30,14 +30,15 @@ struct MenuBarLabel: View {
     }
   }
 
-  private func summary(for info: FlightInfo) -> String {
-    let route = [info.origin.airportCode, info.destination.airportCode]
+  private func summary(for flight: Flight, at now: Date) -> String {
+    let schedule = flight.schedule
+    let route = [schedule.origin.airportCode, schedule.destination.airportCode]
       .filter { !$0.isEmpty }
       .joined(separator: " → ")
 
     return [
-      route.isEmpty ? info.callSign : route,
-      info.timeRemaining?.formatted(hoursMinutes),
+      route.isEmpty ? schedule.callSign : route,
+      flight.timeRemaining(at: now).map(countdownText),
     ]
     .compactMap { $0 }
     .filter { !$0.isEmpty }
@@ -49,20 +50,22 @@ struct TrackerView: View {
   let store: FlightStore
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 16) {
-      content
-      footer
+    if case .starlink(let flight) = store.flight {
+      StarlinkView(flight: flight, store: store)
+    } else {
+      VStack(alignment: .leading, spacing: 16) {
+        content
+        footer
+      }
+      .padding(16)
+      .frame(width: store.flight == nil ? 320 : 440)
     }
-    .padding(16)
-    .frame(width: store.info == nil ? 320 : 440)
   }
 
   @ViewBuilder
   private var content: some View {
-    if let info = store.info {
-      FlightPanel(
-        info: info, wifi: store.wifi,
-        aircraftImageData: store.aircraftImageData)
+    if case .legacy(let session) = store.flight {
+      FlightPanel(session: session, aircraftImageData: store.aircraftImageData)
     } else if let failure = store.failure {
       placeholder {
         icon(failure)
@@ -99,7 +102,7 @@ struct TrackerView: View {
         Image(systemName: "line.diagonal")
       }
     case .noFlight: Image(systemName: "airplane.departure")
-    case .unreadable: Image(systemName: "exclamationmark.triangle")
+    case .unreadable, .portal: Image(systemName: "exclamationmark.triangle")
     case .offline: Image(systemName: "network.slash")
     }
   }
@@ -139,53 +142,24 @@ struct TrackerView: View {
 }
 
 private struct FlightPanel: View {
-  let info: FlightInfo
-  let wifi: SessionData.Wifi?
+  let session: SessionData
   let aircraftImageData: Data?
+
+  private var schedule: Schedule { session.schedule }
+  private var info: FlightInfo { session.flight }
 
   var body: some View {
     VStack(alignment: .leading, spacing: 14) {
       identity
       countdown
       route
-      telemetry.padding(.top, 8)
-      connectivity
+      LegacyReadout(session: session)
     }
-  }
-
-  @ViewBuilder
-  private var connectivity: some View {
-    if let wifi {
-      HStack(alignment: .center, spacing: 16) {
-        Grid(horizontalSpacing: 14, verticalSpacing: 11) {
-          GridRow {
-            tile("Wi-Fi", wifi.vendorName.isEmpty ? "N/A" : wifi.vendorName)
-            tile("Plan", plan(wifi))
-          }
-        }
-
-        Image(systemName: wifi.connection.glyph)
-          .font(.system(size: 20, weight: .medium))
-          .symbolRenderingMode(.hierarchical)
-          .foregroundStyle(wifi.connection.tint)
-          .help(wifi.connection.summary)
-      }
-      .padding(.vertical, 12)
-      .padding(.horizontal, 14)
-      .glassPanel()
-    }
-  }
-
-  private func plan(_ wifi: SessionData.Wifi) -> String {
-    guard let access = wifi.access else { return "N/A" }
-
-    return [access.tierSummary, access.tier, access.type]
-      .first { !$0.isEmpty } ?? "N/A"
   }
 
   private var identity: some View {
     HStack(alignment: .firstTextBaseline, spacing: 8) {
-      Text(verbatim: info.callSign)
+      Text(verbatim: schedule.callSign)
         .font(.system(size: 18, weight: .bold, design: .rounded))
 
       Text(verbatim: equipment)
@@ -226,28 +200,34 @@ private struct FlightPanel: View {
   }
 
   private var remaining: some View {
-    VStack(alignment: .leading, spacing: 0) {
-      Text(verbatim: "Remaining")
+    let remaining = info.timeRemaining
+    let isOverdue = remaining.map { $0 < .zero } ?? false
+
+    return VStack(alignment: .leading, spacing: 0) {
+      Text(verbatim: isOverdue ? "Overdue" : "Remaining")
         .font(.system(size: 10, weight: .bold))
         .foregroundStyle(.tertiary)
         .textCase(.uppercase)
 
-      Text(verbatim: info.timeRemaining?.formatted(hoursMinutes) ?? "—")
+      Text(verbatim: remaining.map(countdownText) ?? "—")
         .font(.system(size: 34, weight: .bold, design: .rounded))
         .monospacedDigit()
         .contentTransition(.numericText())
-        .animation(.snappy, value: info.timeRemaining)
+        .animation(.snappy, value: remaining)
 
       HStack(spacing: 5) {
-        if let arrival = info.destination.current {
-          Text(verbatim: "Arrives \(arrival.formatted(clock))")
-            .foregroundStyle(.secondary)
+        if let arrival = schedule.destination.current {
+          Text(
+            verbatim:
+              "Arrives \(time(arrival, at: schedule.destination))"
+          )
+          .foregroundStyle(.secondary)
         }
 
-        if let delay = info.arrivalDelay, delay > .zero {
+        if let delay = schedule.arrivalDelay, delay > .zero {
           Text(verbatim: "· \(delay.formatted(hoursMinutes)) late")
             .foregroundStyle(.orange)
-        } else if let delay = info.arrivalDelay, delay < .zero {
+        } else if let delay = schedule.arrivalDelay, delay < .zero {
           let early = Duration.zero - delay
 
           Text(verbatim: "· \(early.formatted(hoursMinutes)) early")
@@ -261,26 +241,26 @@ private struct FlightPanel: View {
   private var route: some View {
     VStack(spacing: 8) {
       HStack(spacing: 12) {
-        Text(verbatim: info.origin.airportCode)
+        Text(verbatim: schedule.origin.airportCode)
         routeBar
-        Text(verbatim: info.destination.airportCode)
+        Text(verbatim: schedule.destination.airportCode)
       }
       .font(.system(size: 17, weight: .semibold, design: .rounded))
 
       HStack(alignment: .top) {
-        endpoint(info.origin, showing: departure, alignment: .leading)
+        endpoint(schedule.origin, alignment: .leading)
         Spacer(minLength: 12)
-        endpoint(
-          info.destination, showing: info.destination.current,
-          alignment: .trailing)
+        endpoint(schedule.destination, alignment: .trailing)
       }
     }
   }
 
   private var routeBar: some View {
-    GeometryReader { geometry in
+    let progress = info.progress
+
+    return GeometryReader { geometry in
       let width = geometry.size.width
-      let flown = min(max(width * info.progress, 0), width)
+      let flown = min(max(width * progress, 0), width)
 
       ZStack(alignment: .leading) {
         Capsule()
@@ -301,24 +281,23 @@ private struct FlightPanel: View {
           .offset(x: min(max(flown - 8, 0), width - 16))
       }
       .frame(height: 20)
-      .animation(.snappy, value: info.progress)
+      .animation(.snappy, value: progress)
     }
     .frame(height: 20)
   }
 
   private func endpoint(
-    _ endpoint: FlightInfo.Endpoint, showing instant: FlightInfo.Instant?,
-    alignment: HorizontalAlignment
+    _ endpoint: Schedule.Endpoint, alignment: HorizontalAlignment
   ) -> some View {
     VStack(alignment: alignment, spacing: 1) {
       HStack(spacing: 5) {
-        Text(verbatim: instant?.formatted(clock) ?? "—")
+        Text(verbatim: endpoint.current.map { time($0, at: endpoint) } ?? "—")
           .font(.system(size: 14, weight: .semibold).monospacedDigit())
 
-        if let instant, let scheduled = endpoint.scheduled,
-          instant.date != scheduled.date
+        if let current = endpoint.current, let scheduled = endpoint.scheduled,
+          current != scheduled
         {
-          Text(verbatim: scheduled.formatted(clock))
+          Text(verbatim: time(scheduled, at: endpoint))
             .font(.system(size: 11).monospacedDigit())
             .foregroundStyle(.tertiary)
             .strikethrough()
@@ -331,57 +310,88 @@ private struct FlightPanel: View {
     }
   }
 
-  private var telemetry: some View {
-    HStack(alignment: .center, spacing: 16) {
+  private var accent: Color {
+    (schedule.arrivalDelay ?? .zero) > .zero ? .orange : .accentColor
+  }
+
+  private var equipment: String {
+    [info.aircraftModel, info.tailNumber]
+      .filter { !$0.isEmpty }
+      .joined(separator: " · ")
+  }
+
+  private func place(_ endpoint: Schedule.Endpoint) -> String {
+    [
+      endpoint.terminal, endpoint.concourse, endpoint.gate.map { "Gate \($0)" },
+      endpoint.baggageClaim,
+    ]
+    .compactMap { $0 }
+    .joined(separator: " · ")
+  }
+}
+
+private struct LegacyReadout: View {
+  let session: SessionData
+
+  private var info: FlightInfo { session.flight }
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 14) {
+      HStack(alignment: .center, spacing: 16) {
+        Grid(horizontalSpacing: 14, verticalSpacing: 11) {
+          GridRow {
+            Tile(
+              label: "Altitude", value: rounded(altitude, usage: .asProvided))
+            Tile(
+              label: speed.label, value: rounded(speed.value, usage: .general))
+          }
+          GridRow {
+            Tile(
+              label: "Outside",
+              value: rounded(info.airTemperature, usage: .general))
+          }
+        }
+
+        Compass(title: "Wind", bearing: info.windBearing, caption: wind)
+      }
+      .padding(.vertical, 12)
+      .padding(.horizontal, 14)
+      .glassPanel()
+      .padding(.top, 8)
+
+      connectivity
+    }
+  }
+
+  private var connectivity: some View {
+    let wifi = session.wifi
+
+    return HStack(alignment: .center, spacing: 16) {
       Grid(horizontalSpacing: 14, verticalSpacing: 11) {
         GridRow {
-          tile("Altitude", rounded(altitude, usage: .asProvided))
-          tile(speed.label, rounded(speed.value, usage: .general))
-        }
-        GridRow {
-          tile("Outside", rounded(info.airTemperature, usage: .general))
+          Tile(
+            label: "Wi-Fi",
+            value: wifi.vendorName.isEmpty ? "N/A" : wifi.vendorName)
+          Tile(label: "Plan", value: plan(wifi))
         }
       }
 
-      compass
+      Image(systemName: wifi.connection.glyph)
+        .font(.system(size: 20, weight: .medium))
+        .symbolRenderingMode(.hierarchical)
+        .foregroundStyle(wifi.connection.tint)
+        .help(wifi.connection.summary)
     }
     .padding(.vertical, 12)
     .padding(.horizontal, 14)
     .glassPanel()
   }
 
-  private var compass: some View {
-    VStack(spacing: 5) {
-      Text(verbatim: "WIND")
-        .font(.system(size: 10, weight: .bold))
-        .foregroundStyle(.secondary)
+  private func plan(_ wifi: SessionData.Wifi) -> String {
+    guard let access = wifi.access else { return "N/A" }
 
-      ZStack {
-        Circle().stroke(.quaternary, lineWidth: 1)
-
-        Text(verbatim: "N")
-          .font(.system(size: 8, weight: .heavy))
-          .foregroundStyle(.tertiary)
-          .offset(y: -19)
-
-        if let bearing = info.windBearing {
-          Image(systemName: "arrowtriangle.up.fill")
-            .font(.system(size: 8))
-            .foregroundStyle(.primary)
-            .offset(y: -12)
-            .rotationEffect(.degrees(bearing))
-            .animation(.snappy, value: bearing)
-        }
-      }
-      .frame(width: 46, height: 46)
-
-      Text(verbatim: wind)
-        .font(.system(size: 12, weight: .semibold, design: .rounded))
-        .monospacedDigit()
-        .lineLimit(1)
-        .minimumScaleFactor(0.7)
-    }
-    .frame(width: 84)
+    return [access.tierSummary, access.tier, access.type]
+      .first { !$0.isEmpty } ?? "N/A"
   }
 
   private var wind: String {
@@ -395,7 +405,25 @@ private struct FlightPanel: View {
     return "\(info.windDirection) \(speed)"
   }
 
-  private func tile(_ label: String, _ value: String) -> some View {
+  // Apparently this can be an either/or scenario
+  private var speed: (label: String, value: Measurement<UnitSpeed>?) {
+    guard let airSpeed = info.airSpeed, airSpeed.value > 0 else {
+      return ("Ground", info.groundSpeed)
+    }
+
+    return ("Air speed", airSpeed)
+  }
+
+  private var altitude: Measurement<UnitLength>? {
+    info.altitude.map(localized)
+  }
+}
+
+private struct Tile: View {
+  let label: String
+  let value: String
+
+  var body: some View {
     VStack(alignment: .leading, spacing: 2) {
       Text(verbatim: label.uppercased())
         .font(.system(size: 10, weight: .bold))
@@ -411,48 +439,54 @@ private struct FlightPanel: View {
     }
     .frame(maxWidth: .infinity, alignment: .leading)
   }
+}
 
-  private var accent: Color {
-    (info.arrivalDelay ?? .zero) > .zero ? .orange : .accentColor
-  }
+private struct Compass: View {
+  let title: String
+  let bearing: Double?
+  let caption: String
 
-  private var equipment: String {
-    [info.aircraftModel, info.tailNumber]
-      .filter { !$0.isEmpty }
-      .joined(separator: " · ")
-  }
+  var body: some View {
+    VStack(spacing: 5) {
+      Text(verbatim: title.uppercased())
+        .font(.system(size: 10, weight: .bold))
+        .foregroundStyle(.secondary)
 
-  // Apparently this can be an either/or scenario
-  private var speed: (label: String, value: Measurement<UnitSpeed>?) {
-    guard let airSpeed = info.airSpeed, airSpeed.value > 0 else {
-      return ("Ground", info.groundSpeed)
+      ZStack {
+        Circle().stroke(.quaternary, lineWidth: 1)
+
+        Text(verbatim: "N")
+          .font(.system(size: 8, weight: .heavy))
+          .foregroundStyle(.tertiary)
+          .offset(y: -19)
+
+        if let bearing {
+          Image(systemName: "arrowtriangle.up.fill")
+            .font(.system(size: 8))
+            .foregroundStyle(.primary)
+            .offset(y: -12)
+            .rotationEffect(.degrees(bearing))
+            .animation(.snappy, value: bearing)
+        }
+      }
+      .frame(width: 46, height: 46)
+
+      Text(verbatim: caption)
+        .font(.system(size: 12, weight: .semibold, design: .rounded))
+        .monospacedDigit()
+        .lineLimit(1)
+        .minimumScaleFactor(0.7)
     }
-
-    return ("Air speed", airSpeed)
-  }
-
-  private var altitude: Measurement<UnitLength>? {
-    Locale.current.measurementSystem == .metric
-      ? info.altitude?.converted(to: .meters)
-      : info.altitude?.converted(to: .feet)
-  }
-
-  private var departure: FlightInfo.Instant? {
-    info.origin.current
-  }
-
-  private func place(_ endpoint: FlightInfo.Endpoint) -> String {
-    [endpoint.terminal, endpoint.gate.isEmpty ? "" : "Gate \(endpoint.gate)"]
-      .filter { !$0.isEmpty }
-      .joined(separator: " · ")
+    .frame(width: 84)
   }
 }
 
-extension FlightInfo.Instant {
-  fileprivate func formatted(_ style: Date.FormatStyle) -> String {
-    var local = style
-    local.timeZone = timeZone
-    return date.formatted(local)
+extension Flight {
+  fileprivate var isOffline: Bool {
+    switch self {
+    case .legacy(let session): !session.wifi.isAvailable
+    case .starlink(let flight): flight.isSandboxed
+    }
   }
 }
 
@@ -486,16 +520,17 @@ extension SessionData.Wifi.Connection {
 }
 
 extension FlightStore.Failure {
-  fileprivate var title: String {
+  var title: String {
     switch self {
     case .notConnected: "Not on a flight"
     case .noFlight: "No flight yet"
     case .unreadable: "Unexpected portal data"
+    case .portal: "Portal error"
     case .offline: "Can't reach the portal"
     }
   }
 
-  fileprivate var detail: String {
+  var detail: String {
     switch self {
     case .notConnected:
       "Join Unitedwifi.com on board and this fills in on its own."
@@ -503,6 +538,8 @@ extension FlightStore.Failure {
       "The portal is up but hasn't published a flight for this aircraft."
     case .unreadable:
       "The portal answered with something this build can't read. Check the log."
+    case .portal(let status):
+      "United's onboard portal answered HTTP \(status). Retrying."
     case .offline(let reason): reason
     }
   }
@@ -519,6 +556,24 @@ private func rounded<UnitType: Dimension>(
     .measurement(
       width: .abbreviated, usage: usage,
       numberFormatStyle: .number.precision(.fractionLength(0))))
+}
+
+private func localized(_ altitude: Measurement<UnitLength>)
+  -> Measurement<UnitLength>
+{
+  Locale.current.measurementSystem == .metric
+    ? altitude.converted(to: .meters) : altitude.converted(to: .feet)
+}
+
+private func time(_ date: Date, at endpoint: Schedule.Endpoint) -> String {
+  var style = clock
+  style.timeZone = endpoint.timeZone ?? .current
+  return date.formatted(style)
+}
+
+private func countdownText(_ remaining: Duration) -> String {
+  guard remaining < .zero else { return remaining.formatted(hoursMinutes) }
+  return "-" + (.zero - remaining).formatted(hoursMinutes)
 }
 
 private let clock = Date.FormatStyle.dateTime.hour().minute()

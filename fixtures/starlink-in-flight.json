@@ -1,0 +1,315 @@
+{
+    "sandboxClient": {
+        "routerId": "Router-01000000000000000073A43F",
+        "sandboxId": 1,
+        "clientId": "0000000000000000000000000000000000000000000000000000000000000000",
+        "sandboxed": false
+    },
+    "authToken": {
+        "user": null,
+        "obpSessionID": "REDACTED",
+        "vendorId": "REDACTED",
+        "roadblockShown": false,
+        "flags": [
+            "ES"
+        ],
+        "messages": {},
+        "flightInfo": {
+            "flightNumber": "1962",
+            "origin": "LAX",
+            "destination": "IAD",
+            "flightDate": "2026-12-18",
+            "airlineCode": "UA",
+            "tailNumber": "N39423"
+        },
+        "token": {
+            "hash": "REDACTED",
+            "expiresAt": "2026-12-18T22:48:05.0474073+00:00"
+        }
+    },
+    "flightStatus": {
+        "flightInformation": {
+            "actualArrivalTime": null,
+            "actualDepartureTime": "2026-12-18T13:10:00",
+            "actualDepartureUTCTime": "2026-12-18T21:10:00",
+            "arrivalAirport": "Washington, DC, US (IAD)",
+            "arrivalBagClaimTerminal": "Main Terminal",
+            "arrivalBagClaimUnit": "Carousel 2",
+            "arrivalDateTime": "2026-12-18T21:12:00",
+            "arrivalUTCDateTime": null,
+            "arrivalDelayMinutes": null,
+            "arrivalGate": "C27",
+            "arrivalStatus": {
+                "statusType": null,
+                "description": "Early",
+                "code": "ERL"
+            },
+            "arrivalTerminal": "Concourse C",
+            "departureAirport": "Los Angeles, CA, US (LAX)",
+            "departureDateTime": "2026-12-18T13:12:00",
+            "departureDelayMinutes": "-2",
+            "departureGate": "70B",
+            "departureStatus": {
+                "statusType": null,
+                "description": "Early",
+                "code": "ERL"
+            },
+            "departureTerminal": "Terminal 7",
+            "departureUTCDateTime": "2026-12-18T21:12:00",
+            "destination": "IAD",
+            "destinationCity": "WASHINGTON",
+            "estimatedArrivalDelayMinutes": "-2",
+            "estimatedArrivalTime": "2026-12-18T21:10:00",
+            "estimatedArrivalUTCTime": "2026-12-19T02:10:00",
+            "estimatedDepartureDelayMinutes": "0",
+            "estimatedDepartureTime": "2026-12-18T13:12:00",
+            "estimatedDepartureUTCTime": "2026-12-18T21:12:00",
+            "flightNumber": "1962",
+            "mapHash": "982ff57e48ef9929bc8160339737cf114ede7aaf8837d9b916aa0cd837691986",
+            "operatingAirlineCode": "UA",
+            "origin": "LAX",
+            "originCity": "LOS ANGELES",
+            "tailNumber": "N39423"
+        }
+    },
+    "position": {
+        "_airline": "UAL",
+        "aircraftType": "B739",
+        "altitudeFeet": 31000,
+        "departureId": "KLAX",
+        "destinationId": "KIAD",
+        "estimatedTimeOfArrival": 130,
+        "flightNumber": "UAL1962",
+        "groundSpeedKnots": 456,
+        "id": "N39423",
+        "positionValid": true,
+        "presentLat": 33.82947,
+        "presentLon": -115.94455,
+        "presentPhase": "Cruise",
+        "tailNumber": "N39423",
+        "time": 1797630853,
+        "trueHeading": 75,
+        "uid": "UAL1962-1797412931-airline-4p",
+        "weightOnWheels": 0
+    },
+    "weather": {
+        "currentWeather": {
+            "airportCode": "IAD",
+            "sky": 26,
+            "skyDesc": "Cloudy",
+            "temperature": {
+                "celsius": 6,
+                "farenheit": 43
+            }
+        },
+        "weatherForecast": [
+            {
+                "dayOfWeek": "Sat",
+                "highTemperature": {
+                    "celsius": 5,
+                    "farenheit": 40
+                },
+                "lowTemperature": {
+                    "celsius": -5,
+                    "farenheit": 22
+                },
+                "sky": 30
+            },
+            {
+                "dayOfWeek": "Sun",
+                "highTemperature": {
+                    "celsius": 9,
+                    "farenheit": 48
+                },
+                "lowTemperature": {
+                    "celsius": 1,
+                    "farenheit": 33
+                },
+                "sky": 34
+            },
+            {
+                "dayOfWeek": "Mon",
+                "highTemperature": {
+                    "celsius": 13,
+                    "farenheit": 56
+                },
+                "lowTemperature": {
+                    "celsius": -2,
+                    "farenheit": 28
+                },
+                "sky": 30
+            },
+            {
+                "dayOfWeek": "Tue",
+                "highTemperature": {
+                    "celsius": 12,
+                    "farenheit": 54
+                },
+                "lowTemperature": {
+                    "celsius": 4,
+                    "farenheit": 39
+                },
+                "sky": 30
+            },
+            {
+                "dayOfWeek": "Wed",
+                "highTemperature": {
+                    "celsius": 17,
+                    "farenheit": 62
+                },
+                "lowTemperature": {
+                    "celsius": 15,
+                    "farenheit": 58
+                },
+                "sky": 12
+            }
+        ]
+    },
+    "info": {
+        "_airline": "UAL",
+        "aircraftType": "B739",
+        "arrivalGate": "C27",
+        "arrivalGateScheduled": "C27",
+        "baggageClaim": "2",
+        "cruiseAltitude": 33000,
+        "departureGate": "70B",
+        "departureGateActual": "70B",
+        "departureGateScheduled": "70B",
+        "departureId": "KLAX",
+        "departureTerminal": "7",
+        "departureTerminalActual": "7",
+        "departureTerminalScheduled": "7",
+        "destinationId": "KIAD",
+        "estimatedTimeOfArrival": 130,
+        "expectedAltitude": 33000,
+        "filedAltitude": 31000,
+        "flightNumber": "UAL1962",
+        "gateArrivalTime": 1797646200,
+        "gateArrivalTimeEstimated": 1797646200,
+        "gateArrivalTimeScheduled": 1797646320,
+        "gateDepartureTime": 1797628200,
+        "gateDepartureTimeActual": 1797628200,
+        "gateDepartureTimeEstimated": 1797628320,
+        "gateDepartureTimeScheduled": 1797628320,
+        "id": "UAL1962-1797412931-airline-4p",
+        "runwayArrivalTime": 1797645780,
+        "runwayArrivalTimeEstimated": 1797645780,
+        "runwayArrivalTimeScheduled": 1797644756,
+        "runwayDepartureTime": 1797629480,
+        "runwayDepartureTimeActual": 1797629480,
+        "runwayDepartureTimeEstimated": 1797629460,
+        "runwayDepartureTimeScheduled": 1797628920,
+        "status": "A",
+        "totalFlightTime": 271,
+        "totalFlightTimeActual": 271,
+        "totalFlightTimeFiled": 263
+    },
+    "airports": [
+        {
+            "IATA": "LAX",
+            "ICAO": "KLAX",
+            "addst_id": 0,
+            "airport": "Los Angeles International Airport",
+            "city": "Los Angeles",
+            "country": "United States of America",
+            "dst_id": "228",
+            "expire": 1805018400,
+            "hours_offset": "-8",
+            "lastUpdate": 1797631358,
+            "latitude": "33.9333000183105",
+            "longitude": "-118.400001525879"
+        },
+        {
+            "IATA": "IAD",
+            "ICAO": "KIAD",
+            "addst_id": 0,
+            "airport": "Washington Dulles International Airport",
+            "city": "Washington, D.C.",
+            "country": "United States of America",
+            "dst_id": "218",
+            "expire": 1805007600,
+            "hours_offset": "-5",
+            "lastUpdate": 1797631358,
+            "latitude": "38.9500007629395",
+            "longitude": "-77.4499969482422"
+        }
+    ],
+    "history": [
+        {
+            "positionValid": true,
+            "tailNumber": "N39423",
+            "uid": "UAL1962-1797412931-airline-4p",
+            "id": "N39423",
+            "flightNumber": "UAL1962",
+            "aircraftType": "B739",
+            "destinationId": "KIAD",
+            "estimatedTimeOfArrival": 125,
+            "departureId": "KLAX",
+            "presentPhase": "Taxi-Origin",
+            "_airline": "UAL",
+            "time": 1797628270,
+            "presentLat": 33.94227,
+            "presentLon": -118.39921,
+            "weightOnWheels": 1,
+            "groundSpeedKnots": 0.0,
+            "trueHeading": 264.0
+        },
+        {
+            "positionValid": true,
+            "tailNumber": "N39423",
+            "uid": "UAL1962-1797412931-airline-4p",
+            "id": "N39423",
+            "flightNumber": "UAL1962",
+            "aircraftType": "B739",
+            "destinationId": "KIAD",
+            "estimatedTimeOfArrival": 125,
+            "departureId": "KLAX",
+            "presentPhase": "Taxi-Origin",
+            "_airline": "UAL",
+            "time": 1797628285,
+            "presentLat": 33.94227,
+            "presentLon": -118.39921,
+            "weightOnWheels": 1,
+            "groundSpeedKnots": 0.0,
+            "trueHeading": 264.0
+        },
+        {
+            "positionValid": true,
+            "tailNumber": "N39423",
+            "uid": "UAL1962-1797412931-airline-4p",
+            "id": "N39423",
+            "flightNumber": "UAL1962",
+            "aircraftType": "B739",
+            "destinationId": "KIAD",
+            "estimatedTimeOfArrival": 125,
+            "departureId": "KLAX",
+            "presentPhase": "Taxi-Origin",
+            "_airline": "UAL",
+            "time": 1797628529,
+            "presentLat": 33.94227,
+            "presentLon": -118.39921,
+            "weightOnWheels": 1,
+            "groundSpeedKnots": 0.0,
+            "trueHeading": 264.0
+        },
+        {
+            "positionValid": true,
+            "tailNumber": "N39423",
+            "uid": "UAL1962-1797412931-airline-4p",
+            "id": "N39423",
+            "flightNumber": "UAL1962",
+            "aircraftType": "B739",
+            "destinationId": "KIAD",
+            "estimatedTimeOfArrival": 125,
+            "departureId": "KLAX",
+            "presentPhase": "Taxi-Origin",
+            "_airline": "UAL",
+            "time": 1797628539,
+            "presentLat": 33.94227,
+            "presentLon": -118.39921,
+            "weightOnWheels": 1,
+            "groundSpeedKnots": 0.0,
+            "trueHeading": 264.0
+        }
+    ]
+}
