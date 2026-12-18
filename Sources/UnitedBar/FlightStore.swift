@@ -37,7 +37,6 @@ final class FlightStore {
   }()
 
   private let starlink = StarlinkPortal(session: session)
-  private let jets = JetModel(session: session)
 
   func startPolling() {
     guard pollTask == nil else { return }
@@ -119,24 +118,23 @@ final class FlightStore {
       """)
   }
 
-  // A first jet download can take a minute on cabin Wi-Fi
+  // Render downloads can be slow on cabin Wi-Fi
   private func updateImage(for flight: Flight) {
-    let key: String? =
+    let info: FlightInfo? =
       switch flight {
-      case .legacy(let session):
-        session.flight.equipmentCode.nonEmpty.map { "legacy \($0)" }
-      case .starlink(let flight):
-        flight.tailNumber.nonEmpty.map { "starlink \($0)" }
+      case .legacy(let session): session.flight
+      case .starlink: nil
       }
+    let key = info?.equipmentCode.nonEmpty
     guard key != imageKey else { return }
 
     imageTask?.cancel()
     imageKey = key
     aircraftImageData = nil
-    guard let key else { return }
+    guard let key, let info else { return }
 
     imageTask = Task { [weak self] in
-      let data = await self?.loadImage(for: flight)
+      let data = await self?.legacyImage(for: info)
       guard let self, !Task.isCancelled, imageKey == key else { return }
 
       // Clearing the key retries on the next poll
@@ -145,13 +143,6 @@ final class FlightStore {
       } else {
         imageKey = nil
       }
-    }
-  }
-
-  private func loadImage(for flight: Flight) async -> Data? {
-    switch flight {
-    case .legacy(let session): return await legacyImage(for: session.flight)
-    case .starlink(let flight): return await jetImage(for: flight.tailNumber)
     }
   }
 
@@ -185,19 +176,6 @@ final class FlightStore {
     }
 
     return nil
-  }
-
-  private func jetImage(for tailNumber: String) async -> Data? {
-    do {
-      return try await jets.image(tailNumber: tailNumber)
-    } catch {
-      Logger.flight.error(
-        """
-        jet for \(tailNumber, privacy: .public) failed: \
-        \(String(describing: error), privacy: .public)
-        """)
-      return nil
-    }
   }
 
   private static func render(from url: URL) async throws -> Data {

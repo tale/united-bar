@@ -31,7 +31,6 @@ struct StarlinkView: View {
   private func banner(at now: Date) -> some View {
     VStack(spacing: 14) {
       header
-      jet
       hero(at: now)
 
       FlightPath(progress: flight.progress(at: now), tint: .white)
@@ -86,31 +85,6 @@ struct StarlinkView: View {
         .background(.white.opacity(0.18), in: .capsule)
 
       actions
-    }
-  }
-
-  @ViewBuilder
-  private var jet: some View {
-    if let data = store.aircraftImageData, let image = NSImage(data: data) {
-      Image(nsImage: image)
-        .resizable()
-        .scaledToFit()
-        .frame(maxWidth: 300)
-        .frame(height: 120)
-        .rotationEffect(.degrees(pitch))
-        .shadow(color: .black.opacity(0.35), radius: 14, y: 10)
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 4)
-        .accessibilityHidden(true)
-    }
-  }
-
-  // Negative tilts the nose up
-  private var pitch: Double {
-    switch flight.telemetry?.phase {
-    case .takeoff, .climb: -7
-    case .descent, .approach: 5
-    default: 0
     }
   }
 
