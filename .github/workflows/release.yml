@@ -3,46 +3,72 @@ name: Release
 on:
   push:
     branches: [main]
-  release:
-    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing release to build again, such as v1.0.0
+        required: true
 
 concurrency:
-  group: release-${{ github.event_name == 'push' && 'tip' || github.ref }}
+  group: release-${{ inputs.tag || github.ref }}
   cancel-in-progress: false
 
 permissions:
   contents: write
+  pull-requests: write
 
 jobs:
+  release-please:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    environment: release
+    outputs:
+      release_created: ${{ steps.release.outputs.release_created }}
+      tag_name: ${{ steps.release.outputs.tag_name }}
+    steps:
+      - name: Mint a token
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
+        id: app
+        with:
+          client-id: ${{ vars.TALE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.TALE_APP_PRIVATE_KEY }}
+
+      - name: Update the release PR or release
+        uses: googleapis/release-please-action@551209b7dd10cb61b2fbcdce28aa097d1e689759 # v5.0.3
+        id: release
+        with:
+          token: ${{ steps.app.outputs.token }}
+
   build:
+    needs: release-please
+    if: always() && (needs.release-please.outputs.release_created == 'true' || github.event_name == 'workflow_dispatch')
     runs-on: macos-26
     environment: release
     timeout-minutes: 45
+    env:
+      TAG: ${{ inputs.tag || needs.release-please.outputs.tag_name }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.TAG }}
 
       - name: Install mise
         uses: jdx/mise-action@c2a87611a18de5b3828c5652fe268e992400cb5c # v4.3.0
 
       - name: Configure artifact
-        env:
-          RELEASE_TAG: ${{ github.event.release.tag_name }}
         run: |
           set -euo pipefail
-          short="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Resources/Info.plist)"
-          if [[ "$GITHUB_EVENT_NAME" == "push" ]]; then
-            version="${short}-tip-$(git rev-parse --short HEAD)"
-            slug=tip
-          else
-            version="${RELEASE_TAG#v}"
-            slug="$RELEASE_TAG"
-          fi
+          version="$(cat version.txt)"
+
+          # The tag and version.txt come from the same release-please commit;
+          # a mismatch means the wrong ref was built.
+          test "v$version" = "$TAG"
 
           {
-            echo "APP_PATH=$GITHUB_WORKSPACE/build/UnitedBar.app"
-            echo "ARTIFACT_NAME=united-bar-${slug}-aarch64-macos.zip"
-            echo "ARTIFACT_PATH=$RUNNER_TEMP/united-bar-${slug}-aarch64-macos.zip"
+            echo "APP_PATH=$GITHUB_WORKSPACE/build/United Bar.app"
+            echo "ARTIFACT_NAME=united-bar-${TAG}-aarch64-macos.zip"
+            echo "ARTIFACT_PATH=$RUNNER_TEMP/united-bar-${TAG}-aarch64-macos.zip"
             echo "CASK_VERSION=$version"
           } >> "$GITHUB_ENV"
 
@@ -97,7 +123,7 @@ jobs:
           test "$(codesign -dvv "$APP_PATH" 2>&1 | sed -n 's/^Identifier=//p')" = \
             "me.tale.UnitedBar"
 
-          codesign -dvv "$APP_PATH/Contents/MacOS/UnitedBar" 2>&1 \
+          codesign -dvv "$APP_PATH/Contents/MacOS/United Bar" 2>&1 \
             | grep -q '^Authority=Developer ID Application' || {
               echo "executable is not signed with Developer ID" >&2
               exit 1
@@ -148,46 +174,12 @@ jobs:
           printf '%s  %s\n' "$artifact_sha256" "$ARTIFACT_NAME" > "$ARTIFACT_PATH.sha256"
           echo "ARTIFACT_SHA256=$artifact_sha256" >> "$GITHUB_ENV"
 
-      - name: Move tip tag
-        if: github.event_name == 'push'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git tag -fa tip -m "Latest Continuous Release" "$GITHUB_SHA"
-          git remote set-url origin "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
-          git push --force origin tip
-
-      - name: Upload app to tip release
-        if: github.event_name == 'push'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          gh release view tip >/dev/null 2>&1 || \
-            gh release create tip \
-              --title 'United Bar tip' \
-              --notes 'Latest continuous build from main.' \
-              --prerelease \
-              --target "$GITHUB_SHA"
-          gh release edit tip \
-            --title 'United Bar tip' \
-            --notes 'Latest continuous build from main.' \
-            --prerelease \
-            --target "$GITHUB_SHA"
-          gh release upload tip "$ARTIFACT_PATH" "$ARTIFACT_PATH.sha256" --clobber
-
       - name: Upload app to release
-        if: github.event_name == 'release'
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.event.release.tag_name }}
-        run: gh release upload "$TAG" "$ARTIFACT_PATH" "$ARTIFACT_PATH.sha256"
+        run: gh release upload "$TAG" "$ARTIFACT_PATH" "$ARTIFACT_PATH.sha256" --clobber
 
       - name: Mint a tap token
-        if: github.event_name == 'push'
         uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
         id: tap
         with:
@@ -197,7 +189,6 @@ jobs:
           repositories: homebrew-tap
 
       - name: Dispatch to homebrew-tap
-        if: github.event_name == 'push'
         env:
           GH_TOKEN: ${{ steps.tap.outputs.token }}
         run: |
@@ -205,6 +196,7 @@ jobs:
           gh api repos/tale/homebrew-tap/dispatches \
             -f event_type=united-bar \
             -f "client_payload[version]=$CASK_VERSION" \
+            -f "client_payload[tag]=$TAG" \
             -f "client_payload[artifact]=$ARTIFACT_NAME" \
             -f "client_payload[sha256]=$ARTIFACT_SHA256"
 
