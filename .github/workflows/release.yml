@@ -69,7 +69,6 @@ jobs:
             echo "APP_PATH=$GITHUB_WORKSPACE/build/United Bar.app"
             echo "ARTIFACT_NAME=united-bar-${TAG}-aarch64-macos.zip"
             echo "ARTIFACT_PATH=$RUNNER_TEMP/united-bar-${TAG}-aarch64-macos.zip"
-            echo "CASK_VERSION=$version"
           } >> "$GITHUB_ENV"
 
       - name: Build
@@ -168,11 +167,8 @@ jobs:
           spctl --assess --type exec --verbose=4 "$APP_PATH"
 
       - name: Generate checksum
-        run: |
-          set -euo pipefail
-          artifact_sha256="$(shasum -a 256 "$ARTIFACT_PATH" | awk '{print $1}')"
-          printf '%s  %s\n' "$artifact_sha256" "$ARTIFACT_NAME" > "$ARTIFACT_PATH.sha256"
-          echo "ARTIFACT_SHA256=$artifact_sha256" >> "$GITHUB_ENV"
+        working-directory: ${{ runner.temp }}
+        run: shasum -a 256 "$ARTIFACT_NAME" > "$ARTIFACT_NAME.sha256"
 
       - name: Upload app to release
         env:
@@ -188,17 +184,10 @@ jobs:
           owner: tale
           repositories: homebrew-tap
 
-      - name: Dispatch to homebrew-tap
+      - name: Update the tap
         env:
           GH_TOKEN: ${{ steps.tap.outputs.token }}
-        run: |
-          set -euo pipefail
-          gh api repos/tale/homebrew-tap/dispatches \
-            -f event_type=united-bar \
-            -f "client_payload[version]=$CASK_VERSION" \
-            -f "client_payload[tag]=$TAG" \
-            -f "client_payload[artifact]=$ARTIFACT_NAME" \
-            -f "client_payload[sha256]=$ARTIFACT_SHA256"
+        run: gh workflow run update.yml --repo tale/homebrew-tap -f package=united-bar
 
       - name: Remove signing material
         if: always()
