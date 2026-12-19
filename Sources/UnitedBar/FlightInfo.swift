@@ -46,10 +46,6 @@ struct FlightInfo {
 }
 
 extension FlightInfo {
-  var callSign: String {
-    [airlineCode, flightNumber].filter { !$0.isEmpty }.joined(separator: " ")
-  }
-
   var progress: Double {
     guard let flightDuration, let timeRemaining else { return 0 }
     let total = Double(flightDuration.components.seconds)
@@ -70,26 +66,11 @@ extension FlightInfo {
     return String(status[..<separator.lowerBound])
   }
 
-  var windBearing: Double? {
-    guard let point = compassPoints.firstIndex(of: windDirection.uppercased())
-    else { return nil }
-
-    return Double(point) * 22.5
-  }
-
   // 15 minutes to determine we are landing is probably fine
   private static let landingWindow = Duration.seconds(15 * 60)
   var isLanding: Bool {
     guard destination.actual == nil, let timeRemaining else { return false }
     return timeRemaining > .zero && timeRemaining <= Self.landingWindow
-  }
-
-  var arrivalDelay: Duration? {
-    guard let estimated = destination.estimated,
-      let scheduled = destination.scheduled
-    else { return nil }
-
-    return .seconds(estimated.date.timeIntervalSince(scheduled.date))
   }
 }
 

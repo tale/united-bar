@@ -23,7 +23,7 @@ actor StarlinkPortal {
 
   private let session: URLSession
   private var token: Token?
-  private var forecast: Forecast?
+  private var forecast: (value: Forecast, fetchedDatetime: Date)?
   private var lastTelemetry: (flightNumber: String, reading: Telemetry)?
   private var airports: [String: Airport] = [:]
 
@@ -150,25 +150,24 @@ actor StarlinkPortal {
   {
     guard let airportCode else { return nil }
 
-    let cached = forecast?.airportCode == airportCode ? forecast : nil
+    let cached = forecast?.value.airportCode == airportCode ? forecast : nil
     if let cached,
       Date().timeIntervalSince(cached.fetchedDatetime) < Self.weatherLifetime
     {
-      return cached
+      return cached.value
     }
 
     do {
       let hash = try await sessionToken(router: router)
       let report: Weather = try await load(
         Self.weatherEndpoint, sessionToken: hash)
-      let fresh = Forecast(
-        report, airportCode: airportCode, fetchedDatetime: Date())
-      forecast = fresh
+      let fresh = Forecast(report, airportCode: airportCode)
+      forecast = (fresh, Date())
       return fresh
     } catch {
       Logger.flight.error(
         "weather failed: \(error.localizedDescription, privacy: .public)")
-      return cached
+      return cached?.value
     }
   }
 
@@ -467,7 +466,7 @@ extension Punctuality {
     }
 
     self.init(
-      code: status.code ?? "", description: description,
+      code: status.code?.nonEmpty, description: description,
       delayMinutes: delay)
   }
 }
@@ -495,9 +494,7 @@ extension Telemetry {
 }
 
 extension Forecast {
-  fileprivate init(
-    _ report: StarlinkPortal.Weather, airportCode: String, fetchedDatetime: Date
-  ) {
+  fileprivate init(_ report: StarlinkPortal.Weather, airportCode: String) {
     let current = report.currentWeather.map {
       Day(
         weekday: nil, skyCode: $0.sky, summary: $0.skyDesc?.nonEmpty,
@@ -506,7 +503,6 @@ extension Forecast {
 
     self.init(
       airportCode: airportCode,
-      fetchedDatetime: fetchedDatetime,
       current: current,
       days: (report.weatherForecast ?? []).map {
         Day(

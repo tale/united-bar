@@ -1,8 +1,8 @@
 import AppKit
 import SwiftUI
 
-struct StarlinkView: View {
-  let flight: StarlinkFlight
+struct FlightView: View {
+  let flight: Flight
   let store: FlightStore
 
   private var schedule: Schedule { flight.schedule }
@@ -14,8 +14,8 @@ struct StarlinkView: View {
       banner(at: now)
 
       VStack(alignment: .leading, spacing: 16) {
-        if let telemetry = flight.telemetry {
-          readings(telemetry, at: now)
+        if !flight.readings.isEmpty {
+          readings(at: now)
           Divider()
         }
 
@@ -69,7 +69,7 @@ struct StarlinkView: View {
         Text(verbatim: schedule.callSign)
           .font(.title3.weight(.bold))
 
-        if !equipment.isEmpty {
+        if let equipment = flight.equipment {
           Text(verbatim: equipment)
             .font(.caption)
             .foregroundStyle(.secondary)
@@ -107,12 +107,6 @@ struct StarlinkView: View {
     .menuStyle(.borderlessButton)
     .menuIndicator(.hidden)
     .fixedSize()
-  }
-
-  private var equipment: String {
-    [flight.aircraftType.map(aircraftName), flight.tailNumber.nonEmpty]
-      .compactMap { $0 }
-      .joined(separator: " · ")
   }
 
   @ViewBuilder
@@ -210,49 +204,36 @@ struct StarlinkView: View {
     .help(endpoint.name ?? endpoint.airportCode)
   }
 
-  private func readings(_ telemetry: Telemetry, at now: Date) -> some View {
-    let degrees = telemetry.heading.converted(to: .degrees).value
+  private func readings(at now: Date) -> some View {
+    let telemetry = flight.telemetry
 
     return HStack(alignment: .top, spacing: 12) {
-      reading(
-        "Altitude", symbol: "arrow.up.to.line",
-        value: localized(telemetry.altitude).formatted(whole(.asProvided)))
-      reading(
-        "Speed", symbol: "gauge.with.dots.needle.67percent",
-        value: telemetry.groundSpeed.formatted(whole(.general)))
-      reading(
-        "Heading", symbol: "location.north.line.fill",
-        value: "\(Int(degrees.rounded()) % 360)° \(telemetry.headingPoint)",
-        rotation: degrees)
-      reading(
-        "To Go", symbol: "point.topleft.down.to.point.bottomright.curvepath",
-        value: telemetry.distance(to: schedule.destination)?
-          .formatted(whole(.road)) ?? "—")
+      ForEach(flight.readings) { reading($0) }
     }
-    .opacity(telemetry.isStale(at: now) ? 0.5 : 1)
+    .opacity(telemetry?.isStale(at: now) == true ? 0.5 : 1)
     .help(
-      "Position from the flight tracker at \(telemetry.observedDatetime.formatted(clock))"
+      telemetry.map {
+        "Position from the flight tracker at \($0.observedDatetime.formatted(clock))"
+      } ?? ""
     )
   }
 
-  private func reading(
-    _ label: String, symbol: String, value: String, rotation: Double = 0
-  ) -> some View {
+  private func reading(_ reading: Reading) -> some View {
     VStack(alignment: .leading, spacing: 4) {
       HStack(spacing: 4) {
-        Image(systemName: symbol)
-          .rotationEffect(.degrees(rotation))
+        Image(systemName: reading.symbol)
+          .rotationEffect(.degrees(reading.rotation))
 
-        Text(verbatim: label)
+        Text(verbatim: reading.label)
       }
       .font(.caption.weight(.medium))
       .foregroundStyle(.secondary)
 
-      Text(verbatim: value)
+      Text(verbatim: reading.value)
         .font(.system(.title3, design: .rounded).weight(.semibold))
         .monospacedDigit()
         .contentTransition(.numericText())
-        .animation(.smooth, value: value)
+        .animation(.smooth, value: reading.value)
         .lineLimit(1)
         .minimumScaleFactor(0.75)
     }
@@ -262,8 +243,10 @@ struct StarlinkView: View {
   @ViewBuilder
   private var arrival: some View {
     let destination = schedule.destination
+    let terminal = (destination.terminal ?? destination.concourse)
+      .map { $0.replacing(/^Terminal\s+/, with: "") }
     let facts = [
-      ("Terminal", "building.2", destination.terminal),
+      ("Terminal", "building.2", terminal),
       ("Gate", "door.left.hand.open", destination.gate),
       ("Baggage", "suitcase.rolling", destination.baggageClaim),
     ].compactMap { label, symbol, value in value.map { (label, symbol, $0) } }
@@ -367,13 +350,13 @@ struct StarlinkView: View {
   }
 
   private func footer(at now: Date) -> some View {
-    HStack(spacing: 8) {
-      if flight.isSandboxed {
-        Label("Sign in to United Wi-Fi", systemImage: "wifi.exclamationmark")
-          .foregroundStyle(.orange)
-      } else {
-        Label("Starlink", systemImage: "wifi")
-      }
+    let network = flight.network
+
+    return HStack(spacing: 8) {
+      Label(network.title, systemImage: network.symbol)
+        .foregroundStyle(
+          network.isWarning ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary)
+        )
 
       Spacer(minLength: 8)
 
@@ -395,7 +378,7 @@ struct StarlinkView: View {
       Text(
         verbatim:
           "Position from \(telemetry.observedDatetime.formatted(clock))")
-    } else if flight.telemetry == nil {
+    } else if case .starlink(let starlink) = flight, starlink.telemetry == nil {
       Text(verbatim: "No live position")
     } else if let fetched = store.fetchedDatetime {
       Text(verbatim: "Updated \(fetched.formatted(clock))")
@@ -504,12 +487,179 @@ private struct FlightPath: View {
   }
 }
 
-extension StarlinkFlight {
+private struct Reading: Identifiable {
+  let label: String
+  let symbol: String
+  let value: String
+  var rotation: Double = 0
+
+  var id: String { label }
+}
+
+private struct Network {
+  let title: String
+  let symbol: String
+  var isWarning = false
+}
+
+extension Flight {
+  fileprivate var telemetry: Telemetry? {
+    guard case .starlink(let flight) = self else { return nil }
+    return flight.telemetry
+  }
+
+  fileprivate var equipment: String? {
+    let (model, tail) =
+      switch self {
+      case .legacy(let session):
+        (
+          session.flight.aircraftModel.nonEmpty
+            ?? session.flight.equipmentCode.nonEmpty.map(aircraftName),
+          session.flight.tailNumber
+        )
+      case .starlink(let flight):
+        (flight.aircraftType.map(aircraftName), flight.tailNumber)
+      }
+
+    return [model, tail.nonEmpty].compactMap { $0 }.joined(separator: " · ")
+      .nonEmpty
+  }
+
   fileprivate var stage: String {
     if schedule.isArrived { return "Arrived" }
-    if let phase = telemetry?.phase { return phase.label }
-    if isDeparted { return "In Flight" }
-    return "Scheduled"
+
+    switch self {
+    case .legacy(let session):
+      if let phase = session.flight.statusPhase.nonEmpty { return phase }
+    case .starlink(let flight):
+      if let phase = flight.telemetry?.phase { return phase.label }
+    }
+
+    return isDeparted ? "In Flight" : "Scheduled"
+  }
+
+  fileprivate var arrivalStatus: Punctuality? {
+    switch self {
+    case .legacy(let session):
+      Punctuality(session.schedule.destination, status: session.flight.status)
+    case .starlink(let flight): flight.arrivalStatus
+    }
+  }
+
+  fileprivate var departureStatus: Punctuality? {
+    switch self {
+    case .legacy(let session):
+      Punctuality(session.schedule.origin, status: session.flight.status)
+    case .starlink(let flight): flight.departureStatus
+    }
+  }
+
+  fileprivate var forecast: Forecast? {
+    switch self {
+    case .legacy(let session): session.forecast
+    case .starlink(let flight): flight.forecast
+    }
+  }
+
+  fileprivate var network: Network {
+    let signIn = Network(
+      title: "Sign in to United Wi-Fi", symbol: "wifi.exclamationmark",
+      isWarning: true)
+
+    switch self {
+    case .starlink(let flight):
+      return flight.isSandboxed
+        ? signIn : Network(title: "Starlink", symbol: "wifi")
+    case .legacy(let session):
+      let wifi = session.wifi
+      switch wifi.connection {
+      case .unavailable:
+        return Network(title: "No Wi-Fi on this flight", symbol: "wifi.slash")
+      case .offline:
+        return Network(title: "Wi-Fi offline", symbol: "wifi.slash")
+      case .signIn: return signIn
+      case .purchase, .connected:
+        return Network(
+          title: wifi.vendorName.nonEmpty ?? "United Wi-Fi", symbol: "wifi")
+      }
+    }
+  }
+
+  fileprivate var readings: [Reading] {
+    switch self {
+    case .starlink(let flight):
+      guard let telemetry = flight.telemetry else { return [] }
+      let degrees = telemetry.heading.converted(to: .degrees).value
+
+      return [
+        Reading(
+          label: "Altitude", symbol: "arrow.up.to.line",
+          value: localized(telemetry.altitude).formatted(whole(.asProvided))),
+        Reading(
+          label: "Speed", symbol: "gauge.with.dots.needle.67percent",
+          value: telemetry.groundSpeed.formatted(whole(.general))),
+        Reading(
+          label: "Heading", symbol: "location.north.line.fill",
+          value: "\(Int(degrees.rounded()) % 360)° \(telemetry.headingPoint)",
+          rotation: degrees),
+        Reading(
+          label: "To Go",
+          symbol: "point.topleft.down.to.point.bottomright.curvepath",
+          value: telemetry.distance(to: flight.schedule.destination)?
+            .formatted(whole(.road)) ?? "—"),
+      ]
+    case .legacy(let session):
+      let info = session.flight
+
+      return [
+        info.altitude.map {
+          Reading(
+            label: "Altitude", symbol: "arrow.up.to.line",
+            value: localized($0).formatted(whole(.asProvided)))
+        },
+        info.speed.map {
+          Reading(
+            label: $0.label, symbol: "gauge.with.dots.needle.67percent",
+            value: $0.value.formatted(whole(.general)))
+        },
+        info.airTemperature.map {
+          Reading(
+            label: "Outside", symbol: "thermometer.medium",
+            value: $0.formatted(whole(.general)))
+        },
+        info.wind.map { Reading(label: "Wind", symbol: "wind", value: $0) },
+      ]
+      .compactMap { $0 }
+    }
+  }
+}
+
+extension FlightInfo {
+  // Apparently this can be an either/or scenario
+  fileprivate var speed: (label: String, value: Measurement<UnitSpeed>)? {
+    if let groundSpeed, groundSpeed.value > 0 { return ("Speed", groundSpeed) }
+    if let airSpeed, airSpeed.value > 0 { return ("Air Speed", airSpeed) }
+    return nil
+  }
+
+  fileprivate var wind: String? {
+    guard let windSpeed, windSpeed.value > 0 else { return nil }
+
+    return [windDirection.nonEmpty, windSpeed.formatted(whole(.general))]
+      .compactMap { $0 }
+      .joined(separator: " ")
+  }
+}
+
+extension Punctuality {
+  // The legacy portal has no status block, so measure against the timetable
+  fileprivate init?(_ endpoint: Schedule.Endpoint, status: String) {
+    guard let scheduled = endpoint.scheduled,
+      let current = endpoint.actual ?? endpoint.estimated
+    else { return nil }
+
+    let minutes = Int((current.timeIntervalSince(scheduled) / 60).rounded())
+    self.init(code: nil, description: status, delayMinutes: minutes)
   }
 }
 

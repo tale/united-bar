@@ -42,7 +42,7 @@ struct StarlinkFlight {
 }
 
 struct Punctuality {
-  let code: String
+  let code: String?
   let description: String
   let delayMinutes: Int?
 }
@@ -79,7 +79,6 @@ struct Telemetry {
 
 struct Forecast {
   let airportCode: String
-  let fetchedDatetime: Date
   let current: Day?
   let days: [Day]
 
@@ -106,6 +105,13 @@ extension Flight {
     }
   }
 
+  var isDeparted: Bool {
+    switch self {
+    case .legacy(let session): session.schedule.isDeparted
+    case .starlink(let flight): flight.isDeparted
+    }
+  }
+
   func timeRemaining(at now: Date) -> Duration? {
     switch self {
     case .legacy(let session): session.flight.timeRemaining
@@ -128,14 +134,6 @@ extension Schedule {
 
   var isDeparted: Bool { origin.actual != nil }
   var isArrived: Bool { destination.actual != nil }
-
-  var arrivalDelay: Duration? {
-    guard let estimated = destination.estimated,
-      let scheduled = destination.scheduled
-    else { return nil }
-
-    return .seconds(estimated.timeIntervalSince(scheduled))
-  }
 
   func timeRemaining(at now: Date, isDeparted: Bool) -> Duration? {
     guard !isArrived, isDeparted, let arrival = destination.current else {
@@ -214,13 +212,32 @@ extension SessionData {
       origin: Schedule.Endpoint(flight.origin),
       destination: Schedule.Endpoint(flight.destination))
   }
+
+  // The portal's weather is for the destination
+  var forecast: Forecast? {
+    guard let weather else { return nil }
+
+    return Forecast(
+      airportCode: flight.destination.airportCode,
+      current: weather.current.map(Forecast.Day.init),
+      days: weather.forecast.map(Forecast.Day.init))
+  }
+}
+
+extension Forecast.Day {
+  fileprivate init(_ conditions: SessionData.Conditions) {
+    self.init(
+      weekday: conditions.day.nonEmpty, skyCode: conditions.code,
+      summary: conditions.summary.nonEmpty, temperature: conditions.temperature,
+      high: conditions.high, low: conditions.low)
+  }
 }
 
 extension Schedule.Endpoint {
   fileprivate init(_ endpoint: FlightInfo.Endpoint) {
     self.init(
       airportCode: endpoint.airportCode,
-      name: endpoint.summary.nonEmpty,
+      name: endpoint.summary.replacing(/\s*\([A-Z]{3}\)$/, with: "").nonEmpty,
       city: endpoint.cityState.nonEmpty,
       timeZone: endpoint.current?.timeZone,
       coordinate: nil,

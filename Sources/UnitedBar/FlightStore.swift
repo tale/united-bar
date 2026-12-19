@@ -6,14 +6,11 @@ import Observation
 @Observable
 final class FlightStore {
   private(set) var flight: Flight?
-  private(set) var aircraftImageData: Data?
   private(set) var failure: Failure?
   private(set) var isLoading = false
   private(set) var fetchedDatetime: Date?
   private var pollTask: Task<Void, Never>?
-  private var imageTask: Task<Void, Never>?
 
-  private var imageKey: String?
   private var failureCount = 0
 
   // Sticky so one slow router probe can't fall back to the legacy portal
@@ -81,8 +78,6 @@ final class FlightStore {
       failureCount = 0
 
       log(fetched)
-
-      updateImage(for: fetched)
     } catch {
       failureCount = min(failureCount + 1, Self.maxFailureCount)
       failure = Failure(error)
@@ -116,79 +111,6 @@ final class FlightStore {
       \(schedule.destination.airportCode, privacy: .public) \
       \(remaining, privacy: .public) remaining (\(source, privacy: .public))
       """)
-  }
-
-  // Render downloads can be slow on cabin Wi-Fi
-  private func updateImage(for flight: Flight) {
-    let info: FlightInfo? =
-      switch flight {
-      case .legacy(let session): session.flight
-      case .starlink: nil
-      }
-    let key = info?.equipmentCode.nonEmpty
-    guard key != imageKey else { return }
-
-    imageTask?.cancel()
-    imageKey = key
-    aircraftImageData = nil
-    guard let key, let info else { return }
-
-    imageTask = Task { [weak self] in
-      let data = await self?.legacyImage(for: info)
-      guard let self, !Task.isCancelled, imageKey == key else { return }
-
-      // Clearing the key retries on the next poll
-      if let data {
-        aircraftImageData = data
-      } else {
-        imageKey = nil
-      }
-    }
-  }
-
-  private func legacyImage(for info: FlightInfo) async -> Data? {
-    let candidates = await AircraftManifest.shared.urls(
-      equipmentCode: info.equipmentCode)
-
-    guard !candidates.isEmpty else {
-      Logger.flight.error(
-        "no render for equipment \(info.equipmentCode, privacy: .public)")
-      return nil
-    }
-
-    for url in candidates {
-      do {
-        let data = try await Self.render(from: url)
-        Logger.flight.info(
-          """
-          render \(url.lastPathComponent, privacy: .public) \
-          \(data.count, privacy: .public) bytes
-          """)
-
-        return data
-      } catch {
-        Logger.flight.error(
-          """
-          render \(url.lastPathComponent, privacy: .public) failed: \
-          \(error.localizedDescription, privacy: .public)
-          """)
-      }
-    }
-
-    return nil
-  }
-
-  private static func render(from url: URL) async throws -> Data {
-    let (data, response) = try await session.data(from: url)
-    guard let http = response as? HTTPURLResponse,
-      http.statusCode == 200,
-      let contentType = http.value(forHTTPHeaderField: "Content-Type"),
-      contentType.localizedCaseInsensitiveContains("image")
-    else {
-      throw FetchError.notAnImage
-    }
-
-    return data
   }
 
   private func fetchFlight() async throws -> Flight {
@@ -238,7 +160,6 @@ final class FlightStore {
         switch fetch {
         case .unavailable, .routerUnreachable: self = .notConnected
         case .illegalData: self = .noFlight
-        case .notAnImage: self = .unreadable
         }
 
         return
@@ -267,14 +188,12 @@ final class FlightStore {
     case unavailable
     case routerUnreachable
     case illegalData
-    case notAnImage
 
     var errorDescription: String? {
       switch self {
       case .unavailable: "the portal redirected us off the aircraft network"
       case .routerUnreachable: "the Starlink router stopped answering"
       case .illegalData: "the portal published no flight"
-      case .notAnImage: "the portal served something that isn't an image"
       }
     }
   }
