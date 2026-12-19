@@ -110,6 +110,8 @@ extension SessionData.Wifi: Decodable {
     access = try? container.decode(SessionData.Access.self, forKey: .internet)
   }
 
+  // Cases mirror the portal's JSON keys, which mix in PascalCase.
+  // swift-format-ignore: AlwaysUseLowerCamelCase
   private enum CodingKeys: String, CodingKey {
     case isPortalInitialized, flightOffersInternetService
     case internetConnectionIsAvailable, isPDEServiceAvailable
