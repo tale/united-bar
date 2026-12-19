@@ -594,10 +594,10 @@ extension Flight {
       return [
         Reading(
           label: "Altitude", symbol: "arrow.up.to.line",
-          value: localized(telemetry.altitude).formatted(whole(.asProvided))),
+          value: whole(localized(telemetry.altitude), .asProvided)),
         Reading(
           label: "Speed", symbol: "gauge.with.dots.needle.67percent",
-          value: telemetry.groundSpeed.formatted(whole(.general))),
+          value: whole(telemetry.groundSpeed, .general)),
         Reading(
           label: "Heading", symbol: "location.north.line.fill",
           value: "\(Int(degrees.rounded()) % 360)° \(telemetry.headingPoint)",
@@ -605,8 +605,8 @@ extension Flight {
         Reading(
           label: "To Go",
           symbol: "point.topleft.down.to.point.bottomright.curvepath",
-          value: telemetry.distance(to: flight.schedule.destination)?
-            .formatted(whole(.road)) ?? "—"),
+          value: telemetry.distance(to: flight.schedule.destination)
+            .map { whole($0, .road) } ?? "—"),
       ]
     case .legacy(let session):
       let info = session.flight
@@ -615,17 +615,17 @@ extension Flight {
         info.altitude.map {
           Reading(
             label: "Altitude", symbol: "arrow.up.to.line",
-            value: localized($0).formatted(whole(.asProvided)))
+            value: whole(localized($0), .asProvided))
         },
         info.speed.map {
           Reading(
             label: $0.label, symbol: "gauge.with.dots.needle.67percent",
-            value: $0.value.formatted(whole(.general)))
+            value: whole($0.value, .general))
         },
         info.airTemperature.map {
           Reading(
             label: "Outside", symbol: "thermometer.medium",
-            value: $0.formatted(whole(.general)))
+            value: whole($0, .general))
         },
         info.wind.map { Reading(label: "Wind", symbol: "wind", value: $0) },
       ]
@@ -645,7 +645,7 @@ extension FlightInfo {
   fileprivate var wind: String? {
     guard let windSpeed, windSpeed.value > 0 else { return nil }
 
-    return [windDirection.nonEmpty, windSpeed.formatted(whole(.general))]
+    return [windDirection.nonEmpty, whole(windSpeed, .general)]
       .compactMap { $0 }
       .joined(separator: " ")
   }
@@ -749,12 +749,16 @@ private func skySymbol(_ code: Int?) -> String {
   }
 }
 
+// Taking the measurement pins UnitType; older compilers can't infer it from
+// a bare usage like .general and fall back to Dimension.
 private func whole<UnitType: Dimension>(
+  _ measurement: Measurement<UnitType>,
   _ usage: MeasurementFormatUnitUsage<UnitType>
-) -> Measurement<UnitType>.FormatStyle {
-  .measurement(
-    width: .abbreviated, usage: usage,
-    numberFormatStyle: .number.precision(.fractionLength(0)))
+) -> String {
+  measurement.formatted(
+    .measurement(
+      width: .abbreviated, usage: usage,
+      numberFormatStyle: .number.precision(.fractionLength(0))))
 }
 
 private func degrees(_ temperature: Measurement<UnitTemperature>) -> String {
