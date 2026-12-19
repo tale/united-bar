@@ -7,14 +7,23 @@ description = "Compile the release executable"
 run = "swift build -c release"
 
 [tasks.bundle]
-description = "Assemble build/UnitedBar.app"
+description = "Assemble build/United Bar.app"
 depends = ["build"]
-run = [
-  "mkdir -p build/UnitedBar.app/Contents/MacOS",
-  "cp .build/release/UnitedBar build/UnitedBar.app/Contents/MacOS/UnitedBar",
-  "cp Resources/Info.plist build/UnitedBar.app/Contents/Info.plist",
-  "codesign --force --sign - build/UnitedBar.app",
-]
+run = '''
+set -eu
+app="build/United Bar.app"
+version=$(cat version.txt)
+
+rm -rf "$app"
+mkdir -p "$app/Contents/MacOS"
+cp .build/release/UnitedBar "$app/Contents/MacOS/United Bar"
+cp Resources/Info.plist "$app/Contents/Info.plist"
+
+# version.txt is release-please's; the plist only learns it at bundle time.
+plutil -replace CFBundleShortVersionString -string "$version" "$app/Contents/Info.plist"
+plutil -replace CFBundleVersion -string "$version" "$app/Contents/Info.plist"
+codesign --force --sign - "$app"
+'''
 
 [tasks.fmt]
 description = "Format the sources in place"
