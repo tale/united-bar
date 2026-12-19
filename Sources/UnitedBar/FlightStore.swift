@@ -1,4 +1,5 @@
-import Foundation
+import AppKit
+import Network
 import OSLog
 import Observation
 
@@ -9,7 +10,12 @@ final class FlightStore {
   private(set) var failure: Failure?
   private(set) var isLoading = false
   private(set) var fetchedDatetime: Date?
+  private(set) var now = Date()
   private var pollTask: Task<Void, Never>?
+  private var tickTask: Task<Void, Never>?
+  private var wakeObserver: (any NSObjectProtocol)?
+  private var pathMonitor: NWPathMonitor?
+  private var interfaceNames: [String]?
 
   private var failureCount = 0
 
@@ -19,11 +25,15 @@ final class FlightStore {
   private static let endpoint = URL(
     string: "https://www.unitedwifi.com/portal/r/getAllSessionData")!
   private static let cruiseInterval = Duration.seconds(60)
-  private static let landingInterval = Duration.seconds(5)
+  private static let landingInterval = Duration.seconds(15)
   private static let retryInterval = Duration.seconds(2)
   private static let maxFailureCount = 6
 
   private static let starlinkInterval = Duration.seconds(30)
+  private static let readingPeriod: TimeInterval = 30
+  private static let readingLag: TimeInterval = 12
+  private static let minimumWait: TimeInterval = 5
+  private static let staleAfter: TimeInterval = 10
 
   private static let session: URLSession = {
     let config = URLSessionConfiguration.ephemeral
@@ -38,44 +48,148 @@ final class FlightStore {
   func startPolling() {
     guard pollTask == nil else { return }
 
+    restartPolling(isForced: false)
+    startTicking()
+    watchSystem()
+  }
+
+  func refreshNow() {
+    restartPolling(isForced: true)
+  }
+
+  func refreshIfStale() {
+    if let fetchedDatetime,
+      Date().timeIntervalSince(fetchedDatetime) < Self.staleAfter
+    {
+      return
+    }
+
+    restartPolling(isForced: false)
+  }
+
+  // A fetch already in flight is about to deliver fresh data
+  private func restartPolling(isForced: Bool) {
+    guard !isLoading else { return }
+
+    pollTask?.cancel()
     pollTask = Task { [weak self] in
+      var isForced = isForced
+
       while !Task.isCancelled {
-        await self?.refresh()
+        let started = ContinuousClock.now
+        await self?.refresh(isForced: isForced)
+        isForced = false
 
-        guard let interval = self?.pollInterval else { return }
+        guard let deadline = self?.nextPoll(after: started) else { return }
 
-        try? await Task.sleep(for: interval)
+        try? await Task.sleep(until: deadline)
       }
     }
   }
 
-  private var pollInterval: Duration {
+  private func nextPoll(after started: ContinuousClock.Instant)
+    -> ContinuousClock.Instant
+  {
     guard failureCount == 0 else {
-      return min(
-        Self.cruiseInterval, Self.retryInterval * (1 << (failureCount - 1)))
+      return started
+        + min(
+          Self.cruiseInterval, Self.retryInterval * (1 << (failureCount - 1)))
     }
 
     switch flight {
-    case .starlink: return Self.starlinkInterval
+    case .starlink(let starlink):
+      guard let telemetry = starlink.telemetry,
+        !telemetry.isStale(at: Date())
+      else { return started + Self.starlinkInterval }
+
+      return .now + untilNextReading(after: telemetry.observedDatetime)
     case .legacy(let session) where session.flight.isLanding:
-      return Self.landingInterval
-    default: return Self.cruiseInterval
+      return started + Self.landingInterval
+    default:
+      return started + Self.cruiseInterval
     }
   }
 
+  // The datahub posts a reading every 30s, about 10s after the plane takes it
+  private func untilNextReading(after observed: Date) -> Duration {
+    let sinceDue = Date().timeIntervalSince(observed) - Self.readingLag
+    let wait =
+      Self.readingPeriod
+      - sinceDue.truncatingRemainder(dividingBy: Self.readingPeriod)
+
+    return .seconds(max(wait, Self.minimumWait))
+  }
+
+  private func startTicking() {
+    tickTask?.cancel()
+    tickTask = Task { [weak self] in
+      while !Task.isCancelled {
+        guard let delay = self?.untilCountdownChanges() else { return }
+
+        try? await Task.sleep(for: delay)
+        self?.now = Date()
+      }
+    }
+  }
+
+  // The countdown rounds to the nearest minute, so it changes on the half minute
+  private func untilCountdownChanges() -> Duration {
+    guard let remaining = flight?.timeRemaining(at: Date()) else {
+      return .seconds(60)
+    }
+
+    let seconds = Double(remaining.components.seconds)
+    let past = (seconds - 30).truncatingRemainder(dividingBy: 60)
+    return .seconds((past > 0 ? past : past + 60) + 0.5)
+  }
+
+  private func watchSystem() {
+    wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
+      forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
+    ) { [weak self] _ in
+      MainActor.assumeIsolated { self?.refreshNow() }
+    }
+
+    let monitor = NWPathMonitor()
+    // VPN and relay tunnels come and go without the network changing
+    monitor.pathUpdateHandler = { [weak self] path in
+      let names =
+        path.status == .satisfied
+        ? path.availableInterfaces
+          .filter { $0.type == .wifi || $0.type == .wiredEthernet }
+          .map(\.name)
+        : []
+      Task { @MainActor in self?.networkChanged(to: names) }
+    }
+    monitor.start(queue: .main)
+    pathMonitor = monitor
+  }
+
+  // The first update only reports the network we started on
+  private func networkChanged(to names: [String]) {
+    defer { interfaceNames = names }
+    guard let interfaceNames, names != interfaceNames, !names.isEmpty else {
+      return
+    }
+
+    refreshNow()
+  }
+
   // Overlapping fetches could land out of order
-  func refresh() async {
+  private func refresh(isForced: Bool) async {
     guard !isLoading else { return }
 
     isLoading = true
     defer { isLoading = false }
 
     do {
-      let fetched = try await fetchFlight()
+      let fetched = try await fetchFlight(isForced: isForced)
       flight = fetched
       fetchedDatetime = Date()
+      now = Date()
       failure = nil
       failureCount = 0
+      startTicking()
 
       log(fetched)
     } catch {
@@ -113,10 +227,11 @@ final class FlightStore {
       """)
   }
 
-  private func fetchFlight() async throws -> Flight {
+  private func fetchFlight(isForced: Bool) async throws -> Flight {
     if let router = await starlink.router() {
       isStarlink = true
-      return .starlink(try await starlink.fetch(router: router))
+      return .starlink(
+        try await starlink.fetch(router: router, isForced: isForced))
     }
 
     guard !isStarlink else { throw FetchError.routerUnreachable }

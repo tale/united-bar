@@ -5,6 +5,7 @@ struct SessionData {
   let flight: FlightInfo
   let weather: Weather?
   let portalVersion: String
+  let receivedDatetime: Date
 
   struct Wifi {
     let isPortalInitialized: Bool
@@ -82,6 +83,7 @@ extension SessionData: Decodable {
     flight = try container.decode(FlightInfo.self, forKey: .flifo)
     weather = try? container.decode(Weather.self, forKey: .weather)
     portalVersion = container.text(.version)
+    receivedDatetime = Date()
   }
 
   private enum CodingKeys: String, CodingKey {

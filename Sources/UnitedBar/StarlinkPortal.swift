@@ -20,9 +20,12 @@ actor StarlinkPortal {
   private static let tokenMargin: TimeInterval = 5 * 60
   private static let fallbackTokenLifetime: TimeInterval = 30 * 60
   private static let weatherLifetime: TimeInterval = 15 * 60
+  private static let cruiseStatusLifetime: TimeInterval = 2 * 60
+  fileprivate static let arrivalWindow: TimeInterval = 20 * 60
 
   private let session: URLSession
   private var token: Token?
+  private var status: CachedStatus?
   private var forecast: (value: Forecast, fetchedDatetime: Date)?
   private var lastTelemetry: (flightNumber: String, reading: Telemetry)?
   private var airports: [String: Airport] = [:]
@@ -59,6 +62,12 @@ actor StarlinkPortal {
     let expiresDatetime: Date
   }
 
+  private struct CachedStatus {
+    let value: FlightStatus
+    let fetchedDatetime: Date
+    var lifetime: TimeInterval = 0
+  }
+
   func router() async -> Router? {
     var request = URLRequest(url: Self.routerEndpoint, timeoutInterval: 5)
     request.setValue("application/json", forHTTPHeaderField: "Accept")
@@ -70,8 +79,8 @@ actor StarlinkPortal {
     return try? JSONDecoder().decode(Router.self, from: data)
   }
 
-  func fetch(router: Router) async throws -> StarlinkFlight {
-    let status = try await flightStatus(router: router).flightInformation
+  func fetch(router: Router, isForced: Bool) async throws -> StarlinkFlight {
+    let status = try await currentStatus(router: router, isForced: isForced)
     guard let flightNumber = status.flightNumber?.nonEmpty else {
       throw PortalError.noFlight
     }
@@ -87,7 +96,7 @@ actor StarlinkPortal {
       status, flightNumber: flightNumber, origin: await origin,
       destination: await destination)
 
-    return StarlinkFlight(
+    let flight = StarlinkFlight(
       schedule: schedule,
       tailNumber: status.tailNumber ?? "",
       aircraftType: await reading.aircraftType,
@@ -106,6 +115,24 @@ actor StarlinkPortal {
       isSandboxed: router.sandboxed,
       telemetry: await reading.telemetry,
       forecast: await weather)
+
+    self.status?.lifetime = flight.isCruising ? Self.cruiseStatusLifetime : 0
+    return flight
+  }
+
+  // Gates and times only move on the ground or close to landing
+  private func currentStatus(router: Router, isForced: Bool) async throws
+    -> FlightStatus
+  {
+    if !isForced, let status,
+      Date().timeIntervalSince(status.fetchedDatetime) < status.lifetime
+    {
+      return status.value
+    }
+
+    let fresh = try await flightStatus(router: router).flightInformation
+    status = CachedStatus(value: fresh, fetchedDatetime: Date())
+    return fresh
   }
 
   // Tokens can be revoked before they expire
@@ -434,6 +461,16 @@ extension Schedule.Endpoint {
       scheduled: resolved[0],
       estimated: resolved[1],
       actual: resolved[2])
+  }
+}
+
+extension StarlinkFlight {
+  fileprivate var isCruising: Bool {
+    guard isDeparted, !schedule.isArrived,
+      let arrival = schedule.destination.current
+    else { return false }
+
+    return arrival.timeIntervalSinceNow > StarlinkPortal.arrivalWindow
   }
 }
 

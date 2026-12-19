@@ -23,8 +23,8 @@ Requires Apple Silicon, macOS 14+.
 
 When you connect to in-flight Wi-Fi, you're able to go to `unitedwifi.com` and
 view live flight information. The data runs on a machine in the plane which we
-poll once a minute, and every few seconds once you're within 15 minutes of
-landing and the countdown starts moving:
+poll once a minute, and every 15 seconds once you're within 15 minutes of
+landing:
 
 ```
 https://www.unitedwifi.com/api/flight/portal/v1/flifo

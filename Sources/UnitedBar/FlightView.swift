@@ -8,7 +8,7 @@ struct FlightView: View {
   private var schedule: Schedule { flight.schedule }
 
   var body: some View {
-    let now = Date()
+    let now = store.now
 
     VStack(alignment: .leading, spacing: 0) {
       banner(at: now)
@@ -91,7 +91,7 @@ struct FlightView: View {
   private var actions: some View {
     Menu {
       Button("Refresh", systemImage: "arrow.clockwise") {
-        Task { await store.refresh() }
+        store.refreshNow()
       }
       .keyboardShortcut("r")
       .disabled(store.isLoading)

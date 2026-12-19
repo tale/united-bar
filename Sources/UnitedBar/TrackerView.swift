@@ -9,7 +9,7 @@ struct MenuBarLabel: View {
       marker
 
       if let flight = store.flight {
-        Text(verbatim: summary(for: flight, at: Date()))
+        Text(verbatim: summary(for: flight, at: store.now))
       }
 
       if store.flight?.isOffline == true {
@@ -50,16 +50,23 @@ struct TrackerView: View {
   let store: FlightStore
 
   var body: some View {
-    if let flight = store.flight {
-      FlightView(flight: flight, store: store)
-    } else {
-      VStack(alignment: .leading, spacing: 16) {
-        content
-        footer
+    Group {
+      if let flight = store.flight {
+        FlightView(flight: flight, store: store)
+      } else {
+        VStack(alignment: .leading, spacing: 16) {
+          content
+          footer
+        }
+        .padding(16)
+        .frame(width: 320)
       }
-      .padding(16)
-      .frame(width: 320)
     }
+    // The panel is the only window, and it stays alive between openings
+    .onReceive(
+      NotificationCenter.default.publisher(
+        for: NSWindow.didBecomeKeyNotification)
+    ) { _ in store.refreshIfStale() }
   }
 
   @ViewBuilder
@@ -127,7 +134,7 @@ struct TrackerView: View {
 
       Spacer()
 
-      Button("Refresh") { Task { await store.refresh() } }
+      Button("Refresh") { store.refreshNow() }
         .disabled(store.isLoading)
 
       Button("Quit") { NSApp.terminate(nil) }

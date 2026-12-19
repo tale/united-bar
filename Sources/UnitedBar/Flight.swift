@@ -112,9 +112,15 @@ extension Flight {
     }
   }
 
+  // Portal times carry no zone, so count down from its minutes remaining
   func timeRemaining(at now: Date) -> Duration? {
     switch self {
-    case .legacy(let session): session.flight.timeRemaining
+    case .legacy(let session):
+      session.flight.timeRemaining.map { reported in
+        let elapsed = now.timeIntervalSince(session.receivedDatetime)
+        return reported > .zero
+          ? max(reported - .seconds(elapsed), .zero) : reported
+      }
     case .starlink(let flight): flight.timeRemaining(at: now)
     }
   }
